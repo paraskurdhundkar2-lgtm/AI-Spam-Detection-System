@@ -2,117 +2,290 @@ import streamlit as st
 import joblib
 import pandas as pd
 import matplotlib.pyplot as plt
-# Load AI Model
-model = joblib.load("spam_model.pkl")
 
-# Page Setup
+# ---------------- PAGE CONFIG ----------------
 st.set_page_config(
     page_title="AI Spam Detector",
     page_icon="📩",
     layout="wide"
 )
 
-# Session History
-if "history" not in st.session_state:
-    st.session_state.history = []
+# ---------------- LOAD MODEL ----------------
+@st.cache_resource
+def load_model():
+    return joblib.load("spam_model.pkl")
 
-# Custom CSS
+model = load_model()
+
+# ---------------- SESSION STATE ----------------
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
+if "role" not in st.session_state:
+    st.session_state.role = ""
+
+if "admin_history" not in st.session_state:
+    st.session_state.admin_history = []
+
+if "student_history" not in st.session_state:
+    st.session_state.student_history = []
+# ---------------- DESIGN ----------------
 st.markdown("""
 <style>
 .stApp {
-    background-color: #101827;
+    background: linear-gradient(135deg, #101827, #172554);
+    color: white;
 }
 h1, h2, h3 {
-    color: #38BDF8;
+    color: #38BDF8 !important;
+}
+div.stButton > button {
+    background-color: #0284C7;
+    color: white;
+    border-radius: 10px;
+    border: none;
+    padding: 10px 20px;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# Header
-st.title("📩 AI Spam Detection System")
-st.caption("Machine Learning Based Message Classification")
-st.divider()
+# ---------------- LOGIN PAGE ----------------
+if not st.session_state.logged_in:
 
-# Dashboard
-st.header("📊 Dashboard")
+    st.title("📩 AI Spam Detection System")
+    st.subheader("Machine Learning Based Message Classification")
 
-total = len(st.session_state.history)
-spam_count = sum(
-    1 for item in st.session_state.history
-    if item["Result"] == "Spam"
-)
-ham_count = total - spam_count
+    st.markdown("---")
+    st.header("🔐 Login")
 
-c1, c2, c3 = st.columns(3)
+    username = st.text_input("Enter Username")
+    password = st.text_input("Enter Password", type="password")
 
-c1.metric("Total Messages", total)
-c2.metric("Spam Messages", spam_count)
-c3.metric("Normal Messages", ham_count)
+    if st.button("Login"):
 
-st.divider()
+        if username == "admin" and password == "admin123":
+            st.session_state.logged_in = True
+            st.session_state.role = "Admin"
+            st.rerun()
 
-# Message Input
-st.header("🔍 Check Your Message")
+        elif username == "student" and password == "student123":
+            st.session_state.logged_in = True
+            st.session_state.role = "Student"
+            st.rerun()
 
-message = st.text_area(
-    "Enter Your Message",
-    placeholder="Type your message here..."
-)
-
-if st.button("🚀 Check Message"):
-
-    if not message.strip():
-        st.warning("Please enter a message.")
-
-    else:
-        result = model.predict([message])[0]
-
-        if result == "spam":
-            status = "Spam"
-            st.error("🚨 This is a Spam Message!")
         else:
-            status = "Not Spam"
-            st.success("✅ This is Not Spam!")
+            st.error("Invalid Username or Password!")
 
-        st.session_state.history.append({
-            "Message": message,
-            "Result": status
-        })
-        
-        st.rerun()
-st.divider()
+    st.info("Admin and Student demo login available.")
+    st.stop()
 
-# Prediction History
-st.header("📜 Prediction History")
+# ---------------- SIDEBAR ----------------
+st.sidebar.title("📩 AI Spam Detector")
+st.sidebar.success(f"Logged in as: {st.session_state.role}")
 
-if st.session_state.history:
+if st.sidebar.button("Logout"):
+    st.session_state.logged_in = False
+    st.session_state.role = ""
+    st.rerun()
 
-    history_df = pd.DataFrame(st.session_state.history)
-    st.dataframe(history_df, use_container_width=True)
+# ---------------- MAIN TITLE ----------------
+st.title("📩 AI Spam Detection System")
+st.write("Machine Learning Based Message Classification")
+st.markdown("---")
 
-    st.header("📈 Message Analysis")
+# ==================================================
+# STUDENT DASHBOARD
+# ==================================================
+if st.session_state.role == "Student":
 
-    fig, ax = plt.subplots()
+    st.header("🎓 Student Dashboard")
+    st.write("Enter your SMS message below to check whether it is Spam or Normal.")
 
-    ax.pie(
-        [spam_count, ham_count],
-        labels=["Spam", "Not Spam"],
-        autopct="%1.1f%%",
-        startangle=90
-    )
+    message = st.text_area("Enter Your Message")
 
-    ax.set_title("Spam vs Normal Messages")
+    if st.button("🔍 Detect Message"):
 
-    st.pyplot(fig)
-    plt.close(fig)
+        if message.strip():
 
-    if st.button("🗑️ Clear History"):
-        st.session_state.history = []
-        st.rerun()
+            prediction = model.predict([message])[0]
 
-else:
-    st.info("No prediction history available yet.")
+            if hasattr(model, "predict_proba"):
+                probabilities = model.predict_proba([message])[0]
+                confidence = max(probabilities) * 100
+            else:
+                confidence = None
 
-st.divider()
+            result = "Spam" if prediction == "spam" else "Normal"
 
+            st.session_state.student_history.append({
+    "Message": message,
+    "Result": result
+})
+
+            if result == "Spam":
+                st.error("🚨 This Message is SPAM!")
+            else:
+                st.success("✅ This Message is NORMAL!")
+
+            if confidence is not None:
+                st.metric("Confidence", f"{confidence:.2f}%")
+
+        else:
+            st.warning("Please enter a message.")
+
+# ==================================================
+# ADMIN DASHBOARD
+# ==================================================
+elif st.session_state.role == "Admin":
+
+    st.header("👨‍💻 Admin Dashboard")
+
+    tab1, tab2, tab3 = st.tabs([
+        "📩 Single Detection",
+        "📂 Bulk Detection",
+        "📊 Analytics & History"
+    ])
+
+    # ---------------- SINGLE DETECTION ----------------
+    with tab1:
+
+        st.subheader("Single SMS Detection")
+
+        message = st.text_area("Enter SMS Message", key="admin_message")
+
+        if st.button("🔍 Detect SMS", key="admin_detect"):
+
+            if message.strip():
+
+                prediction = model.predict([message])[0]
+
+                if hasattr(model, "predict_proba"):
+                    probabilities = model.predict_proba([message])[0]
+                    confidence = max(probabilities) * 100
+                else:
+                    confidence = None
+
+                result = "Spam" if prediction == "spam" else "Normal"
+
+                st.session_state.admin_history.append({
+    "Message": message,
+    "Result": result
+})
+                if result == "Spam":
+                    st.error("🚨 Spam Message Detected!")
+                else:
+                    st.success("✅ Normal Message")
+
+                if confidence is not None:
+                    st.metric("Confidence", f"{confidence:.2f}%")
+
+            else:
+                st.warning("Please enter a message.")
+
+    # ---------------- BULK DETECTION ----------------
+    with tab2:
+
+        st.subheader("Bulk SMS Detection")
+
+        uploaded_file = st.file_uploader(
+            "Upload CSV File",
+            type=["csv"]
+        )
+
+        if uploaded_file is not None:
+
+            df = pd.read_csv(uploaded_file)
+
+            if "message" in df.columns:
+
+                if st.button("Detect All Messages"):
+
+                    df["Result"] = model.predict(
+                        df["message"].fillna("").astype(str)
+                    )
+
+                    df["Result"] = df["Result"].apply(
+                        lambda x: "Spam" if x == "spam" else "Normal"
+                    )
+
+                    st.dataframe(df, use_container_width=True)
+
+                    for _, row in df.iterrows():
+                        st.session_state.admin_history.append({
+    "Message": row["message"],
+    "Result": row["Result"]
+})
+
+                    csv = df.to_csv(index=False).encode("utf-8")
+
+                    st.download_button(
+                        "⬇️ Download Results",
+                        data=csv,
+                        file_name="spam_detection_results.csv",
+                        mime="text/csv"
+                    )
+
+            else:
+                st.error("CSV file must contain a 'message' column.")
+
+    # ---------------- ANALYTICS ----------------
+    with tab3:
+
+        st.subheader("📊 System Analytics")
+
+        history = st.session_state.admin_history
+
+        total = len(history)
+        spam_count = sum(
+            1 for item in history if item["Result"] == "Spam"
+        )
+        normal_count = total - spam_count
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Total Messages", total)
+        col2.metric("Spam Messages", spam_count)
+        col3.metric("Normal Messages", normal_count)
+
+        st.markdown("---")
+
+        if total > 0:
+
+            history_df = pd.DataFrame(history)
+
+            st.subheader("Detection History")
+            st.dataframe(history_df, use_container_width=True)
+
+            st.subheader("Spam vs Normal Messages")
+
+            fig, ax = plt.subplots()
+
+            ax.pie(
+                [spam_count, normal_count],
+                labels=["Spam", "Normal"],
+                autopct="%1.1f%%",
+                startangle=90
+            )
+
+            ax.axis("equal")
+            st.pyplot(fig)
+
+            csv_history = history_df.to_csv(index=False).encode("utf-8")
+
+            st.download_button(
+                "⬇️ Download History",
+                data=csv_history,
+                file_name="detection_history.csv",
+                mime="text/csv"
+            )
+
+            if st.button("🗑️ Clear History"):
+                st.session_state.admin_history = []
+                st.rerun()
+
+        else:
+            st.info("No detection history available yet.")
+
+# ---------------- FOOTER ----------------
+st.markdown("---")
 st.caption("AI Spam Detection System | FY B.Sc. AIML Project")
